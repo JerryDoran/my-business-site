@@ -1,51 +1,48 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  X,
-  MessageCircle,
-  Send,
-  Loader2,
-  ArrowDownCircleIcon,
-} from "lucide-react";
-
-import { motion, AnimatePresence } from "framer-motion";
+import Image from "next/image";
 import { useChat } from "@ai-sdk/react";
+import { motion, AnimatePresence, MotionConfig } from "framer-motion";
+import { ArrowUp, ChevronDown, MessageCircle, Square, X } from "lucide-react";
 
-// const Pre = React.forwardRef<
-//   HTMLPreElement,
-//   React.HTMLAttributes<HTMLPreElement> & { children: React.ReactNode }
-// >((props, ref) => <pre ref={ref} {...props} />);
-// Pre.displayName = "Pre";
+import logo from "@/assets/icon.png";
+import {
+  AssistantMessage,
+  ThinkingMessage,
+  UserMessage,
+} from "@/components/chat-message";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+
+const SUGGESTED_QUESTIONS = [
+  "How much does a basic website cost?",
+  "What comes with an advanced website?",
+  "Can you build a custom app for my business?",
+];
 
 export default function Chat() {
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [showChatIcon, setShowChatIcon] = useState(false);
-  const chatIconRef = useRef<HTMLButtonElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const isAtBottomRef = useRef(true);
 
   const {
     messages,
     input,
     handleInputChange,
     handleSubmit,
-    isLoading,
+    append,
+    status,
     stop,
     reload,
     error,
   } = useChat({ api: "/api/gemini" });
+
+  const isLoading = status === "submitted" || status === "streaming";
+  const lastMessage = messages[messages.length - 1];
+  const isWaitingForReply =
+    isLoading && !(lastMessage?.role === "assistant" && lastMessage.content);
 
   // Make chatbot visible
   useEffect(() => {
@@ -70,15 +67,27 @@ export default function Chat() {
     setIsChatOpen(!isChatOpen);
   }
 
-  // This will scroll the chat window automatically
+  function handleMessagesScroll(event: React.UIEvent<HTMLDivElement>) {
+    const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
+    isAtBottomRef.current = scrollHeight - scrollTop - clientHeight < 48;
+  }
+
+  // Follow the reply as it streams, unless the visitor has scrolled up to read
   useEffect(() => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollIntoView({ behavior: "smooth" });
+    if (scrollRef.current && isAtBottomRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [messages]);
+  }, [messages, status, isChatOpen]);
+
+  function onSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (isLoading || !input.trim()) return;
+    isAtBottomRef.current = true;
+    handleSubmit(event);
+  }
 
   return (
-    <div className="flex flex-col">
+    <MotionConfig reducedMotion="user">
       <AnimatePresence>
         {showChatIcon && (
           <motion.div
@@ -89,15 +98,16 @@ export default function Chat() {
             className="fixed bottom-4 right-4 z-50"
           >
             <Button
-              ref={chatIconRef}
               onClick={toggleChat}
               size="icon"
-              className="size-8 rounded-full p-2 shadow-lg"
+              aria-label={isChatOpen ? "Close chat" : "Open chat"}
+              aria-expanded={isChatOpen}
+              className="size-12 rounded-full shadow-lg shadow-black/40 focus-visible:ring-2 focus-visible:ring-violet-300"
             >
-              {!isChatOpen ? (
-                <MessageCircle className="size-12" />
+              {isChatOpen ? (
+                <ChevronDown className="size-6" />
               ) : (
-                <ArrowDownCircleIcon />
+                <MessageCircle className="size-6" />
               )}
             </Button>
           </motion.div>
@@ -106,117 +116,130 @@ export default function Chat() {
       <AnimatePresence>
         {isChatOpen && (
           <motion.div
-            initial={{ opacity: 0, scale: 0.8 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.8 }}
-            transition={{ duration: 0.2 }}
-            className="fixed bottom-20 right-4 z-50 w-[80%] md:w-[500px]"
+            role="dialog"
+            aria-label="Chat with TheWebArchitech AI"
+            initial={{ opacity: 0, y: 16, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 16, scale: 0.96 }}
+            transition={{ duration: 0.2, ease: "easeOut" }}
+            className="fixed bottom-20 right-4 z-50 flex h-[min(620px,calc(100dvh-7rem))] w-[calc(100vw-2rem)] origin-bottom-right flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0d0f22] text-white shadow-2xl shadow-black/60 sm:w-[440px]"
           >
-            <Card className="border-2 bg-slate-900 text-white">
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
-                <CardTitle className="text-lg font-bold">
-                  Chat with TheWebArchitech AI
-                </CardTitle>
-                <Button
-                  onClick={toggleChat}
-                  size="sm"
-                  variant="ghost"
-                  className="px-2 py-0"
-                >
-                  <X className="size-4" />
-                  <span className="sr-only">Close Chat</span>
-                </Button>
-              </CardHeader>
-              <CardContent className="">
-                <ScrollArea className="h-[300px] pr-4">
-                  {messages?.length === 0 && (
-                    <div className="mt-32 flex w-full items-center justify-center gap-3 text-gray-500">
-                      No Messages yet
-                    </div>
-                  )}
-                  {messages.map((message, index) => (
-                    <div
-                      key={index}
-                      className={`mb-4 ${
-                        message.role === "user" ? "text-right" : "text-left"
-                      }`}
-                    >
-                      <div
-                        className={`inline-block rounded-lg px-4 py-2 text-sm ${
-                          message.role === "user"
-                            ? "bg-primary text-primary-foreground"
-                            : "bg-gray-600 py-4"
-                        }`}
-                      >
-                        <ReactMarkdown
-                          // children={message.content}
-                          remarkPlugins={[remarkGfm]}
-                          components={{
-                            ul: ({ children }) => (
-                              <ul className="ml-4 list-disc">{children}</ul>
-                            ),
-                            li: ({ children }) => (
-                              <li className="ml-4 list-decimal">{children}</li>
-                            ),
-                          }}
-                        >
-                          {message.content}
-                        </ReactMarkdown>
-                      </div>
-                    </div>
-                  ))}
-                  {isLoading && (
-                    <div className="flex w-full items-center justify-center gap-3">
-                      <Loader2 className="size-5 animate-spin text-primary" />
+            <div className="flex items-center justify-between border-b border-white/10 py-3 pl-5 pr-3">
+              <h2 className="text-sm font-semibold">TheWebArchitech AI</h2>
+              <Button
+                onClick={toggleChat}
+                size="icon"
+                variant="ghost"
+                className="size-8 text-slate-400 hover:bg-white/10 hover:text-white"
+              >
+                <X className="size-4" />
+                <span className="sr-only">Close chat</span>
+              </Button>
+            </div>
+
+            <div
+              ref={scrollRef}
+              onScroll={handleMessagesScroll}
+              className="flex flex-1 flex-col gap-6 overflow-y-auto overscroll-contain px-5 py-5 [scrollbar-color:rgba(255,255,255,0.15)_transparent] [scrollbar-width:thin]"
+            >
+              {messages.length === 0 && (
+                <div className="mt-auto">
+                  <Image src={logo} alt="" width={36} height={36} />
+                  <p className="heading-gradient mt-5 text-2xl font-semibold tracking-tight">
+                    What would you like to build?
+                  </p>
+                  <p className="mt-1 text-sm leading-relaxed text-slate-400">
+                    Ask about services, pricing or how a project works.
+                  </p>
+                  <div className="mt-6 flex flex-col gap-2">
+                    {SUGGESTED_QUESTIONS.map((question) => (
                       <button
-                        className="underline"
+                        key={question}
                         type="button"
-                        onClick={() => stop()}
+                        onClick={() =>
+                          append({ role: "user", content: question })
+                        }
+                        className="rounded-xl border border-white/10 px-4 py-3 text-left text-sm text-slate-200 transition-colors hover:border-violet-400/50 hover:bg-violet-400/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
                       >
-                        abort
+                        {question}
                       </button>
-                    </div>
-                  )}
-                  {error && (
-                    <div className="flex w-full items-center justify-center gap-3">
-                      <p>An error occurred.</p>
-                      <button
-                        className="underline"
-                        type="button"
-                        onClick={() => reload()}
-                      >
-                        Retry
-                      </button>
-                    </div>
-                  )}
-                  <div ref={scrollRef}></div>
-                </ScrollArea>
-              </CardContent>
-              <CardFooter>
-                <form
-                  onSubmit={handleSubmit}
-                  className="flex w-full items-center space-x-2"
-                >
-                  <Input
-                    value={input}
-                    onChange={handleInputChange}
-                    className="flex-1"
-                    placeholder="Type your message..."
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {messages.map((message) => {
+                if (message.role === "user") {
+                  return (
+                    <UserMessage key={message.id} content={message.content} />
+                  );
+                }
+                if (!message.content) return null;
+                return (
+                  <AssistantMessage
+                    key={message.id}
+                    content={message.content}
+                    isStreaming={isLoading && message === lastMessage}
                   />
-                  <Button
-                    type="submit"
-                    // className='size-9'
-                    disabled={isLoading}
-                    size="icon"
+                );
+              })}
+
+              {isWaitingForReply && <ThinkingMessage />}
+
+              {error && (
+                <div
+                  role="alert"
+                  className="flex items-center justify-between gap-3 rounded-xl border border-red-400/30 bg-red-400/10 px-4 py-3 text-sm text-red-200"
+                >
+                  <p>The reply didn’t come through.</p>
+                  <button
+                    className="shrink-0 font-medium text-white underline underline-offset-4"
+                    type="button"
+                    onClick={() => reload()}
                   >
-                    <Send className="size-4" />
+                    Try again
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <form onSubmit={onSubmit} className="px-4 pb-4 pt-2">
+              <div className="flex items-center gap-2 rounded-2xl border border-white/10 bg-white/5 p-1.5 pl-4 transition-colors focus-within:border-violet-400/60">
+                <Input
+                  value={input}
+                  onChange={handleInputChange}
+                  aria-label="Your message"
+                  className="border-0 px-0 text-base shadow-none placeholder:text-slate-400 focus-visible:ring-0 md:text-sm"
+                  placeholder="Ask a question"
+                />
+                {isLoading ? (
+                  <Button
+                    key="stop"
+                    type="button"
+                    size="icon"
+                    aria-label="Stop reply"
+                    onClick={() => stop()}
+                    className="shrink-0 rounded-xl bg-white/10 hover:bg-white/20"
+                  >
+                    <Square className="size-3.5 fill-current" />
                   </Button>
-                </form>
-              </CardFooter>
-            </Card>
+                ) : (
+                  <Button
+                    key="send"
+                    type="submit"
+                    size="icon"
+                    aria-label="Send message"
+                    disabled={!input.trim()}
+                    className="shrink-0 rounded-xl"
+                  >
+                    <ArrowUp className="size-4" />
+                  </Button>
+                )}
+              </div>
+            </form>
           </motion.div>
         )}
       </AnimatePresence>
-    </div>
+    </MotionConfig>
   );
 }
